@@ -366,7 +366,12 @@ class SomtodayCoordinator(DataUpdateCoordinator[dict[int, StudentData]]):
                     "student_id": student_id,
                     "device_id": self._device_id(student_id) if student_id else None,
                     "count": len(new),
-                    "uids": sorted(new),
+                    # A grade is tracked as "uid:result" so a changed result
+                    # counts as new, but the result itself must not end up in
+                    # the event, so only the grade's own id goes out.
+                    "uids": sorted(
+                        {uid.split(":", 1)[0] for uid in new} if kind == "grade" else new
+                    ),
                 }
                 if kind == "assignment" and student_id is not None:
                     payload["items"] = [

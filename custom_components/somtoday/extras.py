@@ -295,8 +295,9 @@ def record_ids(
         if account is None:
             return None
         if kind == KIND_MESSAGE:
+            # A message the account sent itself is not news to announce.
             return (
-                {m.latest_uid or m.uid for m in account.messages}
+                {m.latest_uid or m.uid for m in account.messages if m.folder != "sent"}
                 if "messages" in account.available
                 else None
             )

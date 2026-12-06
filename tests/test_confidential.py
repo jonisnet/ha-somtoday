@@ -113,10 +113,10 @@ async def test_new_records_fire_events_without_content(hass, config_entry, mock_
 
     by_kind = {event.data["kind"]: event.data for event in events}
     assert set(by_kind) == {"grade", "assignment"}
-    assert by_kind["grade"]["uids"] == ["700002:5,0"]
+    assert by_kind["grade"]["uids"] == ["700002"]
     assert by_kind["grade"]["confidential"] is True
     assert "items" not in by_kind["grade"]
-    assert "5,0" not in str({k: v for k, v in by_kind["grade"].items() if k != "uids"})
+    assert "5,0" not in str(by_kind["grade"])
     # Assignments are not confidential, so they travel with the event.
     assert by_kind["assignment"]["items"][0]["topic"] == "Werkstuk"
 
@@ -128,7 +128,7 @@ async def test_a_changed_result_counts_as_new(hass, config_entry, mock_api):
     progress_only(mock_api, [grade(result="6,5", value=6.5)])
     await config_entry.runtime_data.coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert [e.data["uids"] for e in events if e.data["kind"] == "grade"] == [["700001:6,5"]]
+    assert [e.data["uids"] for e in events if e.data["kind"] == "grade"] == [["700001"]]
 
 
 async def test_public_sensors(hass, config_entry, mock_api):
