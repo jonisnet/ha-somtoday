@@ -266,7 +266,9 @@ response_variable: records
 ```
 
 Reading messages never marks them as read in Somtoday: the integration only
-reads, and has no way to send Somtoday's "mark as read".
+reads, and has no way to send Somtoday's "mark as read". Messages the account
+sent itself are included with `folder: sent` and their `recipients`; received
+ones have `folder: inbox`. Sent messages are never announced as new.
 
 ## Notifications for new grades, messages and more
 

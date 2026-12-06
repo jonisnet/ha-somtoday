@@ -349,6 +349,18 @@ async def test_account_extras_messages():
     assert record_ids("message", None, account) == {"1"}
 
 
+async def test_sent_messages_are_listed_but_not_announced():
+    client = _client(
+        async_get_conversations=[
+            {"boodschappen": [_message(1)]},
+            {"boodschappen": [_message(2, sent_by_user=True)]},
+        ]
+    )
+    account = await async_fetch_account_extras(client)
+    assert {m.folder for m in account.messages} == {"inbox", "sent"}
+    assert record_ids("message", None, account) == {"1"}
+
+
 def test_record_ids_unknown_when_not_fetched():
     assert record_ids("grade", StudentExtras(), AccountExtras()) is None
 

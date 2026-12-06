@@ -5,6 +5,23 @@ Development happens in beta releases (`X.Y.Z-beta.N`) between occasional real
 releases, where this file is consolidated into one summary per real version.
 
 
+## 0.2.1
+
+### Fixed
+- **Messages finally come through.** Somtoday's conversations carry no `self`
+  link, so every message was dropped and `get_records` always answered
+  `messages: []`. The id now comes from the `koppeling` link, with a stable
+  fallback. Thanks to @Marcel-Tegelaar (#14).
+- **No grade in the event.** `somtoday_new_record` for a grade carried
+  `<id>:<result>` in `uids`, so the result ended up in the recorder database.
+  It now carries only the grade's id; a changed result still counts as new.
+
+### Added
+- Messages the account sent itself are listed too (*Verzonden items*), with
+  `folder` (`inbox` or `sent`) and `recipients`. They are never unread and
+  never announced as a new message (#14).
+
+
 ## 0.2.0
 
 ### Added
