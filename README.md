@@ -180,7 +180,7 @@ receive the redirect, so the round trip goes through your browser instead.
 The upside is real: because you sign in on Somtoday's actual login page, this
 works for **every** school — including the ones behind Microsoft or Google SSO,
 and ones with two-factor authentication — and **Home Assistant never sees your
-password**. It only ever holds a refresh token, which you can revoke by changing
+password**. It only ever holds session tokens, which you can revoke by changing
 your Somtoday password.
 
 ### Supported authentication
@@ -506,9 +506,9 @@ parent accounts. That gap is why this integration talks to the REST API instead.
 
 - **Your password never reaches Home Assistant.** You type it on Somtoday's own
   login page.
-- **Only the refresh token is stored**, in Home Assistant's own encrypted config
-  entry storage. Access tokens live an hour and are re-minted on every restart,
-  so none is ever written to disk.
+- **Only the session tokens are stored**: the refresh token and the access token,
+  which is valid for an hour. They are in Home Assistant's `.storage` folder,
+  which is not encrypted, so treat your backups accordingly.
 - **Nothing secret is logged.** No token, no login code, no authorization URL is
   written to the log at any level.
 - **Diagnostics are structural, not redacted payloads.** The diagnostics file
@@ -555,6 +555,8 @@ A short refusal (HTTP 403 without an error code, which Somtoday sometimes
 sends for a while) is retried in the background. You are only asked to sign
 in again after six hours of continuous refusal, or straight away when
 Somtoday reports the token as invalid. Changing the Somtoday password does the latter.
+Every failed refresh is logged as a warning with the reason, so check
+**Settings → System → Logs** for `somtoday`.
 
 **Something is missing or wrong in the schedule**
 Enable debug logging (**Settings → Devices & services → Somtoday → ⋮ → Enable

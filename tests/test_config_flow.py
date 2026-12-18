@@ -80,7 +80,8 @@ async def test_only_the_refresh_token_is_persisted(hass, mock_flow_api):
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_REDIRECT_URL: REDIRECT}
     )
-    assert "access_token" not in result["data"]
+    # Kept so a restart within its hour does not spend the refresh token.
+    assert result["data"]["access_token"] == "fictional-access-token"
     assert "id_token" not in result["data"]
 
 

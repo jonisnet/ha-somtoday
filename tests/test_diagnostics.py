@@ -49,6 +49,20 @@ async def test_config_entry_data_is_redacted(hass, setup_integration):
     assert data["api_url"] == "https://api.example.invalid"
 
 
+async def test_stored_access_token_is_redacted(hass, config_entry, mock_api):
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        config_entry,
+        data={**config_entry.data, "access_token": "fictional-access-token"},
+    )
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, config_entry)
+    assert diagnostics["entry"]["data"]["access_token"] == "**REDACTED**"
+    assert "fictional-access-token" not in json.dumps(diagnostics)
+
+
 async def test_session_state_is_reported_without_the_tokens(hass, setup_integration):
     diagnostics = await async_get_config_entry_diagnostics(hass, setup_integration)
     session = diagnostics["session"]

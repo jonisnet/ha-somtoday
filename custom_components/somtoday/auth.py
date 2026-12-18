@@ -18,7 +18,7 @@ import logging
 import re
 import secrets
 import string
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -29,6 +29,11 @@ import aiohttp
 from .const import (
     AUTHORIZE_URL,
     CLIENT_ID,
+    CONF_ACCESS_TOKEN,
+    CONF_API_URL,
+    CONF_EXPIRES_AT,
+    CONF_REFRESH_TOKEN,
+    CONF_TENANT,
     DEFAULT_API_URL,
     OAUTH_SCOPE,
     REDIRECT_URI,
@@ -54,6 +59,10 @@ _STATE_RE = re.compile(rf"[?&]state={_VALUE}")
 _ERROR_RE = re.compile(rf"[?&]error={_VALUE}")
 _AUTH_RE = re.compile(rf"[?&]auth={_VALUE}")
 _LOGIN_HOST = "inloggen.somtoday.nl"
+
+# Somtoday's error descriptions are logged with anything token-like removed.
+_SECRET_RE = re.compile(r"[\w\-.~+/=]{20,}")
+_MAX_DESCRIPTION = 160
 
 
 class SomtodayAuthError(Exception):
@@ -104,13 +113,17 @@ class RejectionClock:
 class SomtodayTokenRequestError(SomtodayAuthError):
     """A retryable HTTP rejection from Somtoday's token endpoint."""
 
-    def __init__(self, status: int, error_code: str | None) -> None:
+    def __init__(
+        self, status: int, error_code: str | None, description: str | None = None
+    ) -> None:
         """Keep safe response metadata available for retry decisions."""
         self.status = status
         self.error_code = error_code
+        self.description = description
         super().__init__(
             f"Somtoday token request failed with status {status} "
             f"({error_code or 'no error code'})"
+            + (f": {description}" if description else "")
         )
 
 
@@ -132,6 +145,42 @@ class SomtodayTokens:
         """
         margin = timedelta(seconds=TOKEN_EXPIRY_MARGIN)
         return datetime.now(timezone.utc) + margin >= self.expires_at
+
+
+def tokens_from_entry(data: Mapping[str, Any]) -> SomtodayTokens:
+    """Rebuild the token set from what the config entry holds.
+
+    The access token is reused while it is still valid, so a restart does not
+    spend the single-use refresh token. Without a usable one (an entry from
+    before 0.2.2, or an unreadable expiry) the set starts out expired and the
+    first request refreshes it.
+    """
+    now = datetime.now(timezone.utc)
+    access_token = data.get(CONF_ACCESS_TOKEN) or ""
+    try:
+        expires_at = datetime.fromisoformat(data.get(CONF_EXPIRES_AT) or "")
+    except (TypeError, ValueError):
+        expires_at = now
+    if not access_token or expires_at.tzinfo is None:
+        expires_at = now
+    return SomtodayTokens(
+        access_token=access_token,
+        refresh_token=data[CONF_REFRESH_TOKEN],
+        expires_at=expires_at,
+        api_url=data.get(CONF_API_URL) or DEFAULT_API_URL,
+        tenant=data.get(CONF_TENANT),
+    )
+
+
+def tokens_to_entry(tokens: SomtodayTokens) -> dict[str, Any]:
+    """Return what gets persisted on the config entry for a token set."""
+    return {
+        CONF_REFRESH_TOKEN: tokens.refresh_token,
+        CONF_ACCESS_TOKEN: tokens.access_token,
+        CONF_EXPIRES_AT: tokens.expires_at.isoformat(),
+        CONF_API_URL: tokens.api_url,
+        CONF_TENANT: tokens.tenant,
+    }
 
 
 def generate_code_verifier() -> str:
@@ -334,14 +383,20 @@ async def _async_token_request(
         async with session.post(TOKEN_URL, data=payload, headers=headers) as response:
             body = await response.text()
             status = response.status
-    except aiohttp.ClientError as err:
-        raise SomtodayAuthError(f"Network error talking to Somtoday: {err}") from err
+    except (aiohttp.ClientError, TimeoutError) as err:
+        raise SomtodayAuthError(
+            f"Network error talking to Somtoday: {err or type(err).__name__}"
+        ) from err
 
     if status != 200:
         error = _error_code(body)
+        description = _error_description(body)
         if status == 400 and error == "invalid_grant":
-            raise SomtodayInvalidAuth("Somtoday rejected the token as invalid")
-        raise SomtodayTokenRequestError(status, error)
+            raise SomtodayInvalidAuth(
+                "Somtoday rejected the token as invalid (invalid_grant)"
+                + (f": {description}" if description else "")
+            )
+        raise SomtodayTokenRequestError(status, error, description)
 
     try:
         data: Any = json.loads(body)
@@ -372,6 +427,22 @@ def _error_code(body: str) -> str | None:
     except ValueError:
         return None
     return parsed.get("error") if isinstance(parsed, dict) else None
+
+
+def _error_description(body: str) -> str | None:
+    """Return Somtoday's own explanation of an error, safe to log.
+
+    Anything long enough to be a token or code is blanked out, so the log keeps
+    its promise of never holding a secret.
+    """
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return None
+    text = parsed.get("error_description") if isinstance(parsed, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return _SECRET_RE.sub("…", " ".join(text.split()))[:_MAX_DESCRIPTION]
 
 
 class SomtodayAuth:
@@ -428,6 +499,27 @@ class SomtodayAuth:
         """Return the account's Somtoday API base URL."""
         return self._tokens.api_url
 
+    def _log_failed_refresh(self, err: SomtodayAuthError) -> None:
+        """Log why a refresh failed.
+
+        Home Assistant only logs setup retries at info level, which hid what
+        happened before a session turned out to be dead.
+        """
+        if isinstance(err, SomtodayInvalidAuth):
+            _LOGGER.warning(
+                "Refreshing the Somtoday session failed for good, a new sign-in "
+                "is needed (access token expiry: %s): %s",
+                self._tokens.expires_at.isoformat(timespec="seconds"),
+                err,
+            )
+            return
+        _LOGGER.warning(
+            "Refreshing the Somtoday session failed, will retry "
+            "(access token expiry: %s): %s",
+            self._tokens.expires_at.isoformat(timespec="seconds"),
+            err,
+        )
+
     async def async_get_access_token(self) -> str:
         """Return a valid access token, refreshing it first when needed."""
         if not self._tokens.is_expired:
@@ -445,7 +537,11 @@ class SomtodayAuth:
                     self._session, self._tokens.refresh_token
                 )
             except SomtodaySessionRejected as err:
+                self._log_failed_refresh(err)
                 raise self.session_rejected(err) from err
+            except SomtodayAuthError as err:
+                self._log_failed_refresh(err)
+                raise
             self._rejections.since = None
             # Refresh responses can omit account metadata. The parser has to
             # supply a default URL for first-time logins, so detect that default

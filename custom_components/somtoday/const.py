@@ -52,6 +52,8 @@ TOKEN_EXPIRY_MARGIN = 60
 # Config entry keys
 # --------------------------------------------------------------------------
 CONF_REFRESH_TOKEN = "refresh_token"
+CONF_ACCESS_TOKEN = "access_token"
+CONF_EXPIRES_AT = "access_token_expires_at"
 CONF_API_URL = "api_url"
 CONF_TENANT = "tenant"
 CONF_ACCOUNT_ID = "account_id"

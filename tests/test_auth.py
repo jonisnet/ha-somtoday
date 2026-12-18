@@ -27,6 +27,8 @@ from custom_components.somtoday.auth import (
     code_challenge_from_verifier,
     extract_code,
     generate_code_verifier,
+    tokens_from_entry,
+    tokens_to_entry,
 )
 from custom_components.somtoday.const import TOKEN_URL
 
@@ -443,3 +445,71 @@ async def test_server_error_on_refresh_stays_retryable(session):
 
     assert not isinstance(excinfo.value, SomtodayInvalidAuth)
     assert clock.since is None
+
+
+async def test_timeout_on_refresh_stays_retryable(session):
+    auth = SomtodayAuth(session, _tokens(expires_in_seconds=-10))
+    with aioresponses() as mocked:
+        mocked.post(TOKEN_URL, exception=TimeoutError())
+        with pytest.raises(SomtodayAuthError, match="TimeoutError") as excinfo:
+            await auth.async_get_access_token()
+    assert not isinstance(excinfo.value, SomtodayInvalidAuth)
+
+
+async def test_failed_refresh_is_logged_with_its_reason(session, caplog):
+    auth = SomtodayAuth(session, _tokens(expires_in_seconds=-10))
+    with aioresponses() as mocked:
+        mocked.post(TOKEN_URL, status=500, payload={"error": "server_error"})
+        with pytest.raises(SomtodayAuthError):
+            await auth.async_get_access_token()
+    assert "will retry" in caplog.text
+    assert "status 500 (server_error)" in caplog.text
+
+
+async def test_final_rejection_is_logged_without_secrets(session, caplog):
+    secret = "eyJhbGciOiJIUzI1NiJ9.c2VjcmV0LXRva2Vu.c2lnbmF0dXJl"
+    auth = SomtodayAuth(session, _tokens(expires_in_seconds=-10))
+    with aioresponses() as mocked:
+        mocked.post(
+            TOKEN_URL,
+            status=400,
+            payload={
+                "error": "invalid_grant",
+                "error_description": f"Unknown grant {secret}",
+            },
+        )
+        with pytest.raises(SomtodayInvalidAuth):
+            await auth.async_get_access_token()
+    assert "a new sign-in is needed" in caplog.text
+    assert "Unknown grant" in caplog.text
+    assert secret not in caplog.text
+    assert "fictional-refresh-token" not in caplog.text
+
+
+# --------------------------------------------------------------------------
+# What survives a restart
+# --------------------------------------------------------------------------
+
+
+async def test_restart_within_the_hour_spends_no_refresh_token(session):
+    stored = tokens_to_entry(_tokens(expires_in_seconds=900))
+    auth = SomtodayAuth(session, tokens_from_entry(stored))
+    with aioresponses() as mocked:
+        assert await auth.async_get_access_token() == "cached-token"
+        assert not mocked.requests
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"access_token": "cached-token"},
+        {"access_token": "cached-token", "access_token_expires_at": "nonsense"},
+        {"access_token": "cached-token", "access_token_expires_at": "2099-01-01T00:00:00"},
+        {"access_token": "", "access_token_expires_at": "2099-01-01T00:00:00+00:00"},
+    ],
+)
+def test_entry_without_a_usable_access_token_starts_expired(extra):
+    tokens = tokens_from_entry({"refresh_token": "fictional-refresh-token", **extra})
+    assert tokens.is_expired
+    assert tokens.refresh_token == "fictional-refresh-token"

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Any
 
 import voluptuous as vol
@@ -15,15 +14,17 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import SomtodayApiClient
-from .auth import RejectionClock, SomtodayAuth, SomtodayTokens
+from .auth import (
+    RejectionClock,
+    SomtodayAuth,
+    SomtodayTokens,
+    tokens_from_entry,
+    tokens_to_entry,
+)
 from .changelog import SomtodayChangeLog
 from .confidential import SERVICE_SCHEMA as GET_RECORDS_SCHEMA
 from .confidential import async_get_records
 from .const import (
-    CONF_API_URL,
-    CONF_REFRESH_TOKEN,
-    CONF_TENANT,
-    DEFAULT_API_URL,
     DOMAIN,
     PLATFORMS,
     SERVICE_GET_RECORDS,
@@ -54,26 +55,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: SomtodayConfigEntry) -> 
     """Set up Somtoday from a config entry."""
     session = async_get_clientsession(hass)
 
-    # Only the refresh token is persisted; access tokens live an hour and are
-    # not worth storing. Starting with an expired placeholder means the first
-    # API call transparently mints a fresh one — and a dead refresh token
-    # surfaces as ConfigEntryAuthFailed from the first refresh, which is
-    # exactly where Home Assistant wants to start a reauth flow.
-    tokens = SomtodayTokens(
-        access_token="",
-        refresh_token=entry.data[CONF_REFRESH_TOKEN],
-        expires_at=datetime.now(timezone.utc),
-        api_url=entry.data.get(CONF_API_URL) or DEFAULT_API_URL,
-        tenant=entry.data.get(CONF_TENANT),
-    )
+    # The access token is persisted next to the refresh token, so a restart
+    # within its hour needs no refresh. Every refresh spends a single-use token,
+    # and one whose answer never arrives costs the user a new sign-in.
+    tokens = tokens_from_entry(entry.data)
+
     def persist_tokens(updated: SomtodayTokens) -> None:
-        """Immediately persist a rotated refresh token and related metadata."""
-        data = {
-            **entry.data,
-            CONF_REFRESH_TOKEN: updated.refresh_token,
-            CONF_API_URL: updated.api_url,
-            CONF_TENANT: updated.tenant,
-        }
+        """Immediately persist a refreshed token set and related metadata."""
+        data = {**entry.data, **tokens_to_entry(updated)}
         if data != entry.data:
             hass.config_entries.async_update_entry(entry, data=data)
 
