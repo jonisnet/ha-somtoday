@@ -5,6 +5,24 @@ Development happens in beta releases (`X.Y.Z-beta.N`) between occasional real
 releases, where this file is consolidated into one summary per real version.
 
 
+## 0.2.2
+
+### Fixed
+- **A restart no longer refreshes the session without need.** Every refresh
+  spends a single-use token, and when Somtoday's answer does not arrive the
+  session is lost. The access token is now kept in the config entry too, so a
+  restart within the hour it is valid for goes on with it. This lowers the
+  chance of having to sign in again; a hiccup during a regular refresh can
+  still cost the session.
+- A timeout while refreshing is handled like any other network error.
+
+### Changed
+- **Failed refreshes are visible in the log** as a warning, with the status and
+  Somtoday's own explanation. Anything that looks like a token is left out.
+- The README said Home Assistant stores the tokens encrypted. It does not: they
+  are in `.storage` as plain text, and so in backups.
+
+
 ## 0.2.1
 
 ### Fixed

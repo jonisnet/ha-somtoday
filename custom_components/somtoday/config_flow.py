@@ -35,16 +35,14 @@ from .auth import (
     extract_code,
     generate_code_verifier,
     generate_state,
+    tokens_to_entry,
 )
 from .const import (
     CONF_ALLOWED_USERS,
-    CONF_API_URL,
     CONF_DAYS_AHEAD,
     CONF_PLANNER_ALLOWED_USERS,
     CONF_REDIRECT_URL,
     CONF_REFRESH_INTERVAL,
-    CONF_REFRESH_TOKEN,
-    CONF_TENANT,
     CONFIDENTIAL_CATEGORIES,
     DAYS_AHEAD_OPTIONS,
     DEFAULT_DAYS_AHEAD,
@@ -418,17 +416,8 @@ def _normalise_options(user_input: dict[str, Any]) -> dict[str, Any]:
 
 
 def _entry_data(tokens: SomtodayTokens) -> dict[str, Any]:
-    """Return what gets persisted on the config entry.
-
-    Only the refresh token is stored. Access tokens live an hour and are
-    re-minted on every setup, so keeping one on disk would add risk without
-    adding value.
-    """
-    return {
-        CONF_REFRESH_TOKEN: tokens.refresh_token,
-        CONF_API_URL: tokens.api_url,
-        CONF_TENANT: tokens.tenant,
-    }
+    """Return what gets persisted on the config entry."""
+    return tokens_to_entry(tokens)
 
 
 def _account_unique_id(account: dict[str, Any]) -> str | None:
