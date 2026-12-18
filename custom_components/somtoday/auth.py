@@ -385,7 +385,7 @@ async def _async_token_request(
             status = response.status
     except (aiohttp.ClientError, TimeoutError) as err:
         raise SomtodayAuthError(
-            f"Network error talking to Somtoday: {err or type(err).__name__}"
+            f"Network error talking to Somtoday: {str(err) or type(err).__name__}"
         ) from err
 
     if status != 200:
